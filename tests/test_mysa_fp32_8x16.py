@@ -15,6 +15,10 @@ def f32_bits(value):
     return struct.unpack("<I", struct.pack("<f", float(value)))[0]
 
 
+def f32(value):
+    return struct.unpack("<f", struct.pack("<f", float(value)))[0]
+
+
 def pack_fp32(words):
     packed = 0
     for idx, word in enumerate(words):
@@ -23,11 +27,11 @@ def pack_fp32(words):
 
 
 def expected_matmul(a_mat, b_mat):
-    acc = [[0 for _ in range(X)] for _ in range(Y)]
+    acc = [[0.0 for _ in range(X)] for _ in range(Y)]
     for k in range(K):
         for y in range(Y):
             for x in range(X):
-                acc[y][x] += a_mat[y][k] * b_mat[k][x]
+                acc[y][x] = f32(acc[y][x] + a_mat[y][k] * b_mat[k][x])
     return acc
 
 

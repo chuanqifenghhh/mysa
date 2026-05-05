@@ -1,6 +1,6 @@
 # mysa
 
-Self-contained SAURIA 8x16 FP16 systolic-array smoke test using cocotb,
+Self-contained SAURIA 8x16 FP16/FP32 systolic-array smoke test using cocotb,
 Verilator, and PULP/CVFPU `fpnew_fma`.
 
 This directory does not depend on the original `sauria` checkout at build time.
@@ -31,7 +31,7 @@ Do not run `make -C mysa` while already inside the `mysa` directory. That makes
 All RTL needed by the test is inside this directory:
 
 - `rtl/`: SAURIA systolic-array RTL and a small top-level wrapper.
-- `third_party/cvfpu/`: minimal PULP/CVFPU `fpnew` files needed for FP16 FMA.
+- `third_party/cvfpu/`: minimal PULP/CVFPU `fpnew` files needed for FP16/FP32 FMA.
 - `third_party/common_cells/`: minimal `common_cells` files needed by `fpnew`.
 - `tests/`: cocotb testbench.
 - `Makefile`: Verilator/cocotb build and simulation recipe.
@@ -75,7 +75,7 @@ cocotb-config --version
 The default `make` target does both steps:
 
 1. Compiles the SystemVerilog design with Verilator.
-2. Runs the cocotb FP16 8x16 matrix-multiply test.
+2. Runs the cocotb FP32 8x16 matrix-multiply test by default.
 
 By default the Makefile uses the fast Verilator build mode:
 
@@ -99,8 +99,14 @@ make -C mysa
 Expected passing result:
 
 ```text
-test_mysa_fp16_8x16.fp16_8x16_matmul passed
+test_mysa_fp32_8x16.fp32_8x16_matmul passed
 TESTS=1 PASS=1 FAIL=0
+```
+
+To run the original FP16 test instead, use:
+
+```bash
+make FP_WIDTH=16
 ```
 
 To disable the fast simulation flags, run:
@@ -131,19 +137,21 @@ make -C mysa
 
 ## What Is Tested
 
-The test drives an 8xK by Kx16 FP16 matrix multiply directly into the array with
+The default test drives an 8xK by Kx16 FP32 matrix multiply directly into the array with
 systolic skewing and checks all 128 PE accumulators.
 
 Main files:
 
 - `rtl/mysa_fp16_8x16.sv`: cocotb-facing top module.
+- `rtl/mysa_fp32_8x16.sv`: FP32 cocotb-facing top module.
 - `rtl/fma_wrapper.sv`: adapter to PULP/CVFPU `fpnew_fma`.
 - `tests/test_mysa_fp16_8x16.py`: cocotb test.
+- `tests/test_mysa_fp32_8x16.py`: FP32 cocotb test.
 - `Makefile`: local build and simulation recipe.
 
 ## Current Hardware Pipeline
 
-The current verified FP16 configuration keeps the PE feedback path correctness
+The current verified FP configuration keeps the PE feedback path correctness
 simple:
 
 - `STAGES_MUL=0`

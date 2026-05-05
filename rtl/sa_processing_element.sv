@@ -396,6 +396,7 @@ generate
     end else begin
         // In case macro is deactivated, shortcircuit all external wires
         assign mul_q_zd = mul_q;
+        assign mul_mux_sel = 1'b0;
         assign acc_read_en = pipeline_ff_en;
     end
 endgenerate
