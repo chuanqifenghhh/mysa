@@ -1,54 +1,21 @@
 # mysa
 
-Self-contained SAURIA 8x16 FP16/FP32 systolic-array smoke test using cocotb,
-Verilator, and PULP/CVFPU `fpnew_fma`.
+`mysa` 是一个独立的 SAURIA systolic array 仿真工程，用 Verilator 验证
+FP16/FP32 FMA 阵列。阵列尺寸参数化，支持 `1x1` 到 `32x32`。
 
-This directory does not depend on the original `sauria` checkout at build time.
-You can copy the whole `mysa` directory to another Linux machine and run it there,
-as long as the external tools below are installed.
+默认配置：
 
-## Directory
+- `FP_WIDTH=32`
+- `ARRAY_X=16`
+- `ARRAY_Y=8`
+- `TEST_K=6`
+- FP32 默认使用 `SIM_FAST_MODEL=1`
 
-If your shell prompt is already inside `mysa`, run plain `make`.
+## 依赖
 
-```bash
-cd path/to/mysa
-make
-```
+需要 `make`、`g++`、`python3`、`verilator`、`cocotb`。
 
-If your shell prompt is one level above it, run `make -C mysa`.
-
-```bash
-cd path/to
-make -C mysa
-```
-
-Do not run `make -C mysa` while already inside the `mysa` directory. That makes
-`make` look for a nested `mysa/mysa` directory, which does not exist.
-
-## What Is Included
-
-All RTL needed by the test is inside this directory:
-
-- `rtl/`: SAURIA systolic-array RTL and a small top-level wrapper.
-- `third_party/cvfpu/`: minimal PULP/CVFPU `fpnew` files needed for FP16/FP32 FMA.
-- `third_party/common_cells/`: minimal `common_cells` files needed by `fpnew`.
-- `tests/`: cocotb testbench.
-- `Makefile`: Verilator/cocotb build and simulation recipe.
-
-No SAURIA submodule initialization is needed for `mysa`.
-
-## External Tools
-
-You still need these tools on the Linux machine:
-
-- `make`
-- `g++`
-- `python3`
-- `verilator`
-- Python package `cocotb`
-
-Ubuntu/Debian example:
+Ubuntu/Debian:
 
 ```bash
 sudo apt-get update
@@ -56,127 +23,126 @@ sudo apt-get install -y make g++ python3 python3-pip verilator
 python3 -m pip install --user cocotb
 ```
 
-Fedora example:
+Fedora:
 
 ```bash
 sudo dnf install -y make gcc-c++ python3 python3-pip verilator
 python3 -m pip install --user cocotb
 ```
 
-Check the tools:
 
-```bash
-verilator --version
-cocotb-config --version
+## 验证策略
+
+当前推荐把验证分成三类：
+
+| 验证类型 | 命令入口 | 用途 |
+| --- | --- | --- |
+| cocotb + fast model | `make SIM_FAST_MODEL=1 ...` | 验证参数、接口、总线 pack/unpack、大尺寸索引。 |
+| cocotb + 真实 RTL | `make SIM_FAST_MODEL=0 ...` | 小尺寸检查 cocotb testbench 和真实 RTL 连接。 |
+| C++ Verilator + 真实 RTL | `make rtl-smoke ...` | 真实 RTL 算法主验证。 |
+
+注意：真实 RTL 路径是：
+
+```text
+mysa_fp_array -> sa_array -> sa_processing_element -> fma_wrapper -> fpnew_fma
 ```
 
-## Build And Simulate
+fast model 不走这条真实 PE/FMA 路径，只用于快速检查大尺寸接口和数据流。
 
-The default `make` target does both steps:
+## 怎么跑
 
-1. Compiles the SystemVerilog design with Verilator.
-2. Runs the cocotb FP32 8x16 matrix-multiply test by default.
+在 `mysa` 目录内运行下面命令；如果在上一级目录，把命令改成
+`make -C mysa ...`。
 
-By default the Makefile uses the fast Verilator build mode:
-
-- `FAST_SIM=1`
-- Verilator `-O3`
-- generated C++ `-O3 -march=native`
-- parallel C++ build using `JOBS=$(nproc)`
-
-Run from inside `mysa`:
+默认 FP32 快速验证，走 cocotb + fast model：
 
 ```bash
 make
 ```
 
-Run from the parent directory:
+32x32 参数/接口验证，走 cocotb + fast model：
 
 ```bash
-make -C mysa
+make ARRAY_X=32 ARRAY_Y=32 SIM_FAST_MODEL=1 TEST_CASES=basic
 ```
 
-Expected passing result:
-
-```text
-test_mysa_fp32_8x16.fp32_8x16_matmul passed
-TESTS=1 PASS=1 FAIL=0
-```
-
-To run the original FP16 test instead, use:
+FP32 真实 RTL 最小 cocotb 连接检查：
 
 ```bash
-make FP_WIDTH=16
+make SIM_FAST_MODEL=0 ARRAY_X=2 ARRAY_Y=2 TEST_K=4 TEST_CASES=basic
 ```
 
-To disable the fast simulation flags, run:
+FP16 真实 RTL 最小 cocotb 连接检查：
 
 ```bash
-make FAST_SIM=0
+make FP_WIDTH=16 ARRAY_X=1 ARRAY_Y=1 TEST_K=2 TEST_CASES=basic
 ```
 
-To choose the number of C++ build jobs manually, run:
+FP32 真实 RTL 随机算法主验证，走 C++ Verilator harness：
 
 ```bash
-make JOBS=8
+make rtl-smoke ARRAY_X=4 ARRAY_Y=4 TEST_K=4
 ```
 
-To force a clean rebuild:
+换随机输入 seed：
+
+```bash
+make rtl-smoke ARRAY_X=32 ARRAY_Y=32 TEST_K=32 RTL_SMOKE_SEED=123
+```
+
+## 三类验证的区别
+
+`SIM_FAST_MODEL=1`：
+
+- 只支持 FP32。
+- 用轻量 FMA 行为模型替代真实 `fpnew_fma`。
+- 仍然走 cocotb。
+- 适合验证大尺寸参数、端口宽度、pack/unpack、systolic skew 和输出索引。
+- 不等价于真实 RTL sign-off。
+
+`SIM_FAST_MODEL=0`：
+
+- 走 cocotb。
+- 使用真实 RTL：`mysa_fp_array -> sa_array -> sa_processing_element -> fma_wrapper -> fpnew_fma`。
+- 适合小阵列连接检查，不建议作为 4x4 以上主验证。
+
+`rtl-smoke`：
+
+- 使用真实 FP32 RTL。
+- 不经过 cocotb/VPI，直接用 Verilator C++ 驱动顶层。
+- 输入是确定性随机矩阵，默认 `RTL_SMOKE_SEED=1`。
+- 当前推荐用于真实 RTL 算法主验证。
+
+## 常用参数
+
+| 参数 | 默认值 | 说明 |
+| --- | ---: | --- |
+| `FP_WIDTH` | `32` | 浮点位宽，支持 `16` 或 `32`。 |
+| `ARRAY_X` | `16` | 阵列列数，范围 `1..ARRAY_MAX_DIM`。 |
+| `ARRAY_Y` | `8` | 阵列行数，范围 `1..ARRAY_MAX_DIM`。 |
+| `ARRAY_MAX_DIM` | `32` | 阵列行/列上限，目前最大 `32`。 |
+| `TEST_K` | `6` | GEMM 内积维度。 |
+| `TEST_CASES` | `basic,zeros,signed,fractional` | cocotb 测试 case 列表。 |
+| `SIM_FAST_MODEL` | FP32 默认 `1` | `1` 为 FP32 快速模型，`0` 为真实 RTL。 |
+| `RTL_SMOKE_SEED` | `1` | `rtl-smoke` 随机矩阵 seed。 |
+| `FAST_SIM` | `0` | 开启 `-O3 -march=native`，适合重复长跑。 |
+| `JOBS` | `nproc` | C++ 编译并行数。 |
+
+清理当前参数对应的 build：
 
 ```bash
 make clean
-make
 ```
 
-or from the parent directory:
+不同参数会使用不同的 `sim_build/...` 子目录。
 
-```bash
-make -C mysa clean
-make -C mysa
+## 当前限制
+
+当前 PE 只有一个本地累加寄存器 `mac_q`，反馈路径是：
+
+```text
+mac_q -> FMA -> mac_q
 ```
 
-## What Is Tested
-
-The default test drives an 8xK by Kx16 FP32 matrix multiply directly into the array with
-systolic skewing and checks all 128 PE accumulators.
-
-Main files:
-
-- `rtl/mysa_fp16_8x16.sv`: cocotb-facing top module.
-- `rtl/mysa_fp32_8x16.sv`: FP32 cocotb-facing top module.
-- `rtl/fma_wrapper.sv`: adapter to PULP/CVFPU `fpnew_fma`.
-- `tests/test_mysa_fp16_8x16.py`: cocotb test.
-- `tests/test_mysa_fp32_8x16.py`: FP32 cocotb test.
-- `Makefile`: local build and simulation recipe.
-
-## Current Hardware Pipeline
-
-The current verified FP configuration keeps the PE feedback path correctness
-simple:
-
-- `STAGES_MUL=0`
-- `INTERMEDIATE_PIPELINE_STAGE=1`
-- one local accumulator register per PE
-- new A/B data can still enter the array every cycle when `en=1`
-
-This is not the same thing as the fast Verilator build mode above. Increasing
-PULP/CVFPU `fpnew_fma.NumPipeRegs` blindly would make the FMA result arrive
-later, while this PE still feeds back a single `mac_q` accumulator every cycle.
-That changes the accumulation dependency and is not a safe "make it faster"
-switch for the current GEMM schedule.
-
-To build a higher-frequency RTL version later, the PE schedule needs to change
-with the FMA latency, for example by adding interleaved accumulator contexts or
-by stalling/spacing dependent accumulations. Until that redesign is done, the
-default RTL stays in the correctness-verified mode and the Makefile only turns
-on maximum practical Verilator simulation speed.
-
-## Third-Party Source Notes
-
-The included third-party files are a minimal subset:
-
-- CVFPU / fpnew: commit `8dc44406b1ccbc4487121710c1883e805f893965`
-- common_cells: commit `ad22699793d98ef714f120c6268fe92d096a61e1`
-
-Their license files are kept under `third_party/cvfpu/LICENSE` and
-`third_party/common_cells/LICENSE`.
+所以 `FMA_PIPE_STAGES` 必须保持 `0`。如果以后要给 FP32 FMA 加内部流水，
+需要同步改 PE 的累加架构，不能只改流水参数。
